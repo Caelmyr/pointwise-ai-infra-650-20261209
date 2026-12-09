@@ -25,8 +25,27 @@ class TestIntegration(TestCase):
                 self.assertEqual(direct['published']['name'],peer)
                 issued = [row['published'] for row in release['receipts'] if 'published' in row]
                 self.assertEqual(final['public'],[direct['published'],*issued])
+                for receipt in release['receipts']:
+                    if 'held' in receipt:
+                        self.assertEqual(set(receipt),{'held','reason'})
+                        self.assertNotIn('total',receipt)
                 if fixture=='wide':
                     self.assertEqual(len(issued),2)
+                else:
+                    self.assertEqual(len(issued),1)
+                    self.assertEqual(release['receipts'],
+                        [{'published':issued[0]},
+                         {'held':'right','reason':'sample_reconstruction'}])
+                    # Public rows alone must not solve for any single residual.
+                    view = final['public']
+                    self.assertEqual(len(view),2)
+                    self.assertNotIn('right',[row['name'] for row in view])
+
+    def test_conflict_views_cannot_reconstruct_any_sample(self):
+        from residualdesk.ledger.privacy import exposed_samples
+        data = (ROOT/'cases/conflict.ndjson').read_bytes()
+        *_, final = self.desk(data)
+        self.assertEqual(exposed_samples(row['members'] for row in final['public']), set())
 
     def test_live_guarantees_flush_and_recovery(self):
         commands = (ROOT/'cases/wide.ndjson').read_bytes().splitlines(keepends=True)

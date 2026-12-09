@@ -21,6 +21,8 @@ In one `session` use JSON lines with the following operations. Each reply is flu
 
 A live metrics client can receive `staged`, send a separate `publish`, then release the staged export. The `show` reader sees what has actually been released during this process. Candidate names and residuals for a different snapshot are independent. Each exact published row remains publicly available until the snapshot is retired. `show` snapshots are complete views of the released rows and can be replayed against the source corpus when auditing aggregate totals.
 
+The desk never lets public rows combine into one sample's raw residual. Before a row is published its member set is checked against the rows already public for that snapshot: if any signed combination of membership vectors isolates a single sample, the row is held with `reason` `sample_reconstruction`. The decision uses membership only, so a held receipt contains the cohort name and reason and never the withheld total. Staged rows are evaluated in order at release time against whatever is actually public then; when two staged rows are mutually exclusive, the first safe one is published and the other is held. A wider independently published cohort can leave the same staged export fully releasable.
+
 From the candidate directory, replay the supplied twelve-snapshot representative workload with the exact producer and live desk.
 
 ```sh

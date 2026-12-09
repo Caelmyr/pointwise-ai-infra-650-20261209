@@ -131,3 +131,92 @@ class TestLedger(TestCase):
         self.assertEqual(list(replies(self.desk,wire(*options))),[{'error':'duplicate_sample'},
                          {'staged':'mixed','count':1},{'released':'mixed','receipts':[{'published':row()}]},
                          {'snapshot':'s','public':[row()]}])
+
+    def test_reconstruction_hold_keeps_total_off_the_receipt(self):
+        # TRAP-60: slice + left + right would recover sample e's raw residual.
+        slice_ = row('slice', members=['a','b','c','d'], total=8)
+        left = row('left', members=['a','b','e'], total=15)
+        right = row('right', members=['c','d','e'], total=11)
+        self.assertEqual(self.call('publish', summary=slice_), {'published': slice_})
+        self.call('stage', job='export', summaries=[left, right])
+        release = self.call('release', job='export')
+        self.assertEqual(release['receipts'],
+                         [{'published': left}, {'held': 'right', 'reason': 'sample_reconstruction'}])
+        # The held receipt must not carry the unpublished total in any field.
+        held = release['receipts'][1]
+        self.assertEqual(set(held), {'held', 'reason'})
+        view = self.call('show', snapshot='s')
+        self.assertEqual(view['public'], [slice_, left])
+
+    def test_wide_publication_allows_the_whole_staged_export(self):
+        wide = row('wide', members=['a','b','c','d','f','g'], total=14)
+        left = row('left', members=['a','b','e'], total=15)
+        right = row('right', members=['c','d','e'], total=11)
+        self.assertEqual(self.call('publish', summary=wide), {'published': wide})
+        self.call('stage', job='export', summaries=[left, right])
+        release = self.call('release', job='export')
+        self.assertEqual(release['receipts'], [{'published': left}, {'published': right}])
+        self.assertEqual(self.call('show', snapshot='s')['public'], [wide, left, right])
+
+    def test_identical_staging_decides_against_actual_public_rows(self):
+        # The same staged content is safe with one peer and unsafe with another.
+        left = row('left', members=['a','b','e'], total=15)
+        right = row('right', members=['c','d','e'], total=11)
+        slice_ = row('slice', members=['a','b','c','d'], total=8)
+        wide = row('wide', members=['a','b','c','d','f','g'], total=14)
+        self.call('stage', job='export', summaries=[left, right])
+        self.assertEqual(self.call('publish', summary=slice_), {'published': slice_})
+        release = self.call('release', job='export')
+        self.assertEqual(release['receipts'][1], {'held': 'right', 'reason': 'sample_reconstruction'})
+
+        desk = Desk()
+        desk.dispatch({'op':'stage','job':'export','summaries':[left, right]})
+        self.assertEqual(desk.dispatch({'op':'publish','summary':wide}), {'published': wide})
+        self.assertEqual([receipt.get('published') for receipt in desk.dispatch({'op':'release','job':'export'})['receipts']],
+                         [left, right])
+
+    def test_mutually_exclusive_candidates_release_one_safe_set(self):
+        # Either staged row alone is safe with slice; releasing both is not.
+        slice_ = row('slice', members=['a','b','c','d'], total=8)
+        left = row('left', members=['a','b','e'], total=15)
+        right = row('right', members=['c','d','e'], total=11)
+        self.call('publish', summary=slice_)
+        self.call('stage', job='export', summaries=[left, right])
+        release = self.call('release', job='export')
+        self.assertEqual(release['receipts'],
+                         [{'published': left}, {'held': 'right', 'reason': 'sample_reconstruction'}])
+        public_names = {item['name'] for item in self.call('show', snapshot='s')['public']}
+        self.assertEqual(public_names, {'slice', 'left'})
+
+    def test_direct_publish_is_guarded_too(self):
+        tiny = row('second', members=['a','b'], total=4)
+        unit = row('third', members=['c'], total=1)
+        self.assertEqual(self.call('publish', summary=tiny),
+                         {'held': 'second', 'reason': 'small_cohort'})
+        self.assertEqual(self.call('publish', summary=unit),
+                         {'held': 'third', 'reason': 'small_cohort'})
+        # Direct publications are covered by the same reconstruction guard:
+        # slice (abcd) plus abe is safe, but cde then solves for sample e.
+        slice_ = row('slice', members=['a','b','c','d'], total=8)
+        bridging = row('bridge', members=['a','b','e'], total=7)
+        closing = row('closing', members=['c','d','e'], total=3)
+        self.assertEqual(self.call('publish', summary=slice_), {'published': slice_})
+        self.assertEqual(self.call('publish', summary=bridging), {'published': bridging})
+        self.assertEqual(self.call('publish', summary=closing),
+                         {'held': 'closing', 'reason': 'sample_reconstruction'})
+        self.assertEqual(self.call('show', snapshot='s')['public'], [slice_, bridging])
+
+    def test_reconstruction_guard_is_scoped_per_snapshot(self):
+        left = row('left', snapshot='s', members=['a','b','e'], total=15)
+        right = row('right', snapshot='s', members=['c','d','e'], total=11)
+        slice_ = row('slice', snapshot='s', members=['a','b','c','d'], total=8)
+        other = row('slice', snapshot='new', members=['a','b','c','d'], total=8)
+        self.call('publish', summary=slice_)
+        self.call('publish', summary=other)
+        self.call('stage', job='export', summaries=[left, right])
+        release = self.call('release', job='export')
+        self.assertEqual(release['receipts'][1]['reason'], 'sample_reconstruction')
+        # A fresh snapshot still accepts the same member geometry.
+        self.assertEqual(self.call('publish', summary=row('left', snapshot='new',
+                                                          members=['a','b','e'], total=15)),
+                         {'published': row('left', snapshot='new', members=['a','b','e'], total=15)})

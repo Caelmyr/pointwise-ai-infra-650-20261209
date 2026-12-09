@@ -1,6 +1,7 @@
 """Serve the publication command protocol over a single ordered ledger."""
 from ..dataset import Summary
 from ..io import Invalid, decode, fields, lines
+from .privacy import exposed_samples
 from .store import Ledger, Pending
 
 
@@ -17,6 +18,9 @@ class Desk:
             return 'duplicate_name'
         if len(row.cohort.members) < 3:
             return 'small_cohort'
+        public_members = (issued.cohort.members for issued in snapshot)
+        if exposed_samples(public_members, row.cohort.members):
+            return 'sample_reconstruction'
         return None
 
     def publish_summary(self, row):
