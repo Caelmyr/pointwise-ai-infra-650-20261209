@@ -1,0 +1,6 @@
+services:
+  desk:
+    build: .
+    network_mode: none
+    stdin_open: true
+    init: true

@@ -1,0 +1,4 @@
+{"snapshot":"eval","name":"left","members":["a","b","e"]}
+{"snapshot":"eval","name":"right","members":["c","d","e"]}
+{"snapshot":"eval","name":"slice","members":["a","b","c","d"]}
+{"snapshot":"eval","name":"wide","members":["a","b","c","d","f","g"]}

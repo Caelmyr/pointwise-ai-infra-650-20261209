@@ -1,0 +1,4 @@
+{"op":"stage","job":"export","summaries":[{"snapshot":"eval","name":"left","members":["a","b","e"],"total":15},{"snapshot":"eval","name":"right","members":["c","d","e"],"total":11}]}
+{"op":"publish","summary":{"snapshot":"eval","name":"slice","members":["a","b","c","d"],"total":8}}
+{"op":"release","job":"export"}
+{"op":"show","snapshot":"eval"}
